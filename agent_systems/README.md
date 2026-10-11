@@ -1,5 +1,7 @@
 # Agent Systems — General-Purpose Agent Benchmark Harness
 
+REMMI `org_remmi*` agents now use the full hybrid retrieval service. See [setup and validation](HYBRID_RETRIEVAL.md); previously prepared BM25 sandboxes must be rebuilt.
+
 This harness runs general-purpose agent CLIs — **Claude Code**, **Codex**,
 **pi**, **opencode**, and **OpenClaw** — as QA agents on ATM-Bench. Each
 benchmark question is isolated into its own sandboxed workspace; the agent reads

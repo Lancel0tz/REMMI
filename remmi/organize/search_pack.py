@@ -8,8 +8,9 @@ memory item (image / video / email) becomes one compact searchable record
 where ``text`` concatenates the sparse-channel fields REMMI's hybrid retriever
 uses (short_caption, tags, entities, location) — small enough to ship into the
 per-question sandbox (~2 MB vs 29 MB raw SGM), rich enough for BM25 shortlists.
-The dense / vision channels of the full REMMI retriever need model weights and
-are intentionally excluded from the sandbox tool.
+This projection supplies display records and a corpus identity for the sandbox
+client. Item ranking runs in agent_systems.hybrid_service over full SGM text
+and raw media, including the dense and vision channels.
 """
 
 from __future__ import annotations

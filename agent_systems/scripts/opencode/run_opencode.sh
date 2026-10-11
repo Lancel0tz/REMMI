@@ -54,6 +54,7 @@ cp "${AGSYS_EVAL_ROOT}/memory/image_metadata.json" "${MEMORY_CACHE_DIR}/image_me
 cp "${AGSYS_EVAL_ROOT}/memory/video_metadata.json" "${MEMORY_CACHE_DIR}/video_metadata.json"
 cp "${AGSYS_EVAL_ROOT}/memory/emails.json" "${MEMORY_CACHE_DIR}/emails.json"
 cp "${AGSYS_EVAL_ROOT}/memory/memory_variant.json" "${MEMORY_CACHE_DIR}/memory_variant.json" 2>/dev/null || true
+agsys_copy_search_bundle "${AGSYS_EVAL_ROOT}/memory" "${MEMORY_CACHE_DIR}"
 cp "${OPENCODE_BIN}" "${SESSION_BIN_DIR}/opencode"
 chmod +x "${SESSION_BIN_DIR}/opencode"
 RAW_IMAGES_DIR="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "${AGSYS_EVAL_ROOT}/memory/raw_images")"
@@ -163,6 +164,7 @@ while IFS= read -r QID; do
   cp "${AGSYS_EVAL_ROOT}/qas/${QID}/question.json" "${WORKSPACE_DIR}/question.json"
   cp "${AGSYS_EVAL_ROOT}/qas/${QID}/question.txt" "${WORKSPACE_DIR}/question.txt"
   cp "${MEMORY_CACHE_DIR}/image_metadata.json" "${WORKSPACE_DIR}/memory/image_metadata.json"
+  agsys_copy_search_bundle "${MEMORY_CACHE_DIR}" "${WORKSPACE_DIR}/memory"
   cp "${MEMORY_CACHE_DIR}/video_metadata.json" "${WORKSPACE_DIR}/memory/video_metadata.json"
   cp "${MEMORY_CACHE_DIR}/emails.json" "${WORKSPACE_DIR}/memory/emails.json"
   if [[ -f "${MEMORY_CACHE_DIR}/memory_variant.json" ]]; then

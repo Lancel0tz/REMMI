@@ -59,3 +59,6 @@ experiments/memory_organization/figures/
 experiments/routing_optimization/result.txt
 overleaf-sync.log
 overleaf-sync.sh
+
+# Reconstructed local sandboxes contain private memory
+agent_systems/restored_hybrid/

@@ -54,6 +54,10 @@ agsys_require_eval_root() {
   [[ -f "${AGSYS_QA_SCHEMA}" ]] || agsys_die "Missing ${AGSYS_QA_SCHEMA}. Check AGSYS_QA_SCHEMA or agent_systems/config.py"
   local requested_mode
   requested_mode="$(agsys_normalize_memory_mode "${AGSYS_MEMORY_MODE:-sgm}")"
+  if [[ "${requested_mode}" == org_remmi* ]]; then
+    [[ -f "${AGSYS_EVAL_ROOT}/memory/search_config.json" ]] || agsys_die "Legacy BM25 sandbox: rebuild it with prepare_sandbox.py for hybrid retrieval."
+    AGSYS_RETRIEVAL_PROVENANCE="$(python3 "${AGSYS_EVAL_ROOT}/memory/search.py" --health)" || agsys_die "Hybrid retrieval preflight failed. Start agent_systems.hybrid_service for this memory corpus."
+  fi
   if [[ -f "${AGSYS_EVAL_ROOT}/memory/memory_variant.json" ]]; then
     local prepared_mode
     prepared_mode="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], "r", encoding="utf-8")).get("memory_mode", "sgm"))' "${AGSYS_EVAL_ROOT}/memory/memory_variant.json")" || agsys_die "Could not read ${AGSYS_EVAL_ROOT}/memory/memory_variant.json"
@@ -65,6 +69,16 @@ agsys_require_eval_root() {
     [[ -d "${AGSYS_EVAL_ROOT}/memory/raw_images" ]] || agsys_die "Missing raw image directory in ${AGSYS_EVAL_ROOT}. Rebuild raw sandbox."
     [[ -d "${AGSYS_EVAL_ROOT}/memory/raw_videos" ]] || agsys_die "Missing raw video directory in ${AGSYS_EVAL_ROOT}. Rebuild raw sandbox."
   fi
+}
+
+# Search configuration contains only a retrieval endpoint, never model credentials.
+agsys_copy_search_bundle() {
+  local source_dir="$1" destination_dir="$2" name
+  for name in organized_memory.json search.py search_corpus.json search_config.json; do
+    if [[ -f "${source_dir}/${name}" ]]; then
+      cp "${source_dir}/${name}" "${destination_dir}/${name}" || agsys_die "Could not copy ${name}"
+    fi
+  done
 }
 
 agsys_sanitize_tag() {
@@ -251,6 +265,12 @@ agsys_setup_run_dir() {
   local run_dir
   run_dir="$(agsys_run_dir "${agent}" "${model_tag}" "${qid}")"
   mkdir -p "${run_dir}/output"
+  if [[ -n "${AGSYS_RETRIEVAL_PROVENANCE:-}" ]]; then
+    # Do not label a resumed historical answer with the new backend's identity.
+    if [[ ! -f "${run_dir}/output/answer.json" ]]; then
+      printf '%s\n' "${AGSYS_RETRIEVAL_PROVENANCE}" > "${run_dir}/output/retrieval_backend.json"
+    fi
+  fi
 
   # Symlink shared dataset inputs into the per-question workspace (all within eval_root).
   local rel_memory rel_qjson rel_qtxt

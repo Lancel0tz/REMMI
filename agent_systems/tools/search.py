@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
-"""Memory search CLI — REMMI retrieval (sparse + metadata channels) as an agent tool.
+"""Memory CLI: four-channel REMMI + RRF + reranker through a persistent service.
 
-Standalone, stdlib-only. Searches the compact corpus projection
-`memory/search_corpus.json` (images + videos + emails) with BM25 plus optional
-date/city/type filters, and prints ranked shortlists. With a rich corpus it can
-also print full projected records (`--show`), replacing raw-file reads.
-
-Usage (from the question workspace):
-    python3 memory/search.py "ramen dinner Tokyo"                    # one query
-    python3 memory/search.py "ramen Tokyo" "noodle restaurant"       # several queries in ONE call
-    python3 memory/search.py "hotel booking" --type email --top-k 10
-    python3 memory/search.py "beach" --start 2023-07-01 --end 2023-08-31
-    python3 memory/search.py --show 20220507_150929,email202201010001   # full records by id
-
-Search output columns:  rank | score | id | type | timestamp | city | text snippet
-Prefer `--show <ids>` over grepping the raw metadata files — it prints the full
-projected record (location, caption, ocr, tags / email detail) far more cheaply.
+The client is stdlib-only; dense/vision/reranker models run outside the sandbox.
+Item searches never fall back to BM25. --show and event lookup remain local;
+--events is a separate BM25 event-title index, not the item retriever.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import hashlib
+import urllib.request
+import urllib.error
 import math
 import re
 import sys
@@ -151,14 +142,40 @@ def show_event_members(event_id: str, events: list[dict], items: list[dict]) -> 
         print(f"   emails: {', '.join(email_ids)}")
 
 
+def hybrid_request(memory_dir: Path, payload: dict) -> dict:
+    config_path = memory_dir / "search_config.json"
+    if not config_path.exists():
+        raise RuntimeError("Missing search_config.json; rebuild the REMMI sandbox for hybrid retrieval")
+    config = json.loads(config_path.read_text())
+    digest = hashlib.sha256()
+    for name in ("search_corpus.json", "image_metadata.json", "video_metadata.json", "emails.json"):
+        digest.update(name.encode())
+        digest.update((memory_dir / name).read_bytes())
+    payload = dict(payload, corpus_sha256=digest.hexdigest())
+    request = urllib.request.Request(config["endpoint"], data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=config.get("timeout", 300)) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Hybrid service rejected request: {exc.read().decode()}") from exc
+    except (OSError, urllib.error.URLError) as exc:
+        raise RuntimeError(f"Hybrid service unavailable at {config['endpoint']}: {exc}. "
+                           "Start agent_systems.hybrid_service; BM25 fallback is disabled.") from exc
+    if result.get("backend") != "hybrid":
+        raise RuntimeError("Endpoint is not a REMMI hybrid retriever")
+    return result
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Search personal memory (BM25 + metadata filters)")
+    parser = argparse.ArgumentParser(description="Search personal memory (four-channel hybrid + RRF + reranker)")
     parser.add_argument("queries", nargs="*", help="one or MORE free-text queries (each searched separately)")
     parser.add_argument("--show", help="comma-separated ids: print compact records (one line each) instead of searching")
     parser.add_argument("--full", action="store_true", help="with --show: print the full projected record")
     parser.add_argument("--events", action="store_true", help="search the EVENT index instead of items (needs organized_memory.json)")
     parser.add_argument("--event", help="list an event's member items by event_id (e.g. --event P0042)")
-    parser.add_argument("--top-k", type=int, default=12)
+    parser.add_argument("--health", action="store_true", help="check hybrid service and corpus identity")
+    parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--start", help="only items on/after this date (YYYY-MM-DD)")
     parser.add_argument("--end", help="only items on/before this date (YYYY-MM-DD)")
     parser.add_argument("--city", help="substring filter on city (case-insensitive)")
@@ -169,6 +186,9 @@ def main() -> None:
     with open(corpus_path, "r", encoding="utf-8") as handle:
         items = json.load(handle)
 
+    if args.health:
+        print(json.dumps(hybrid_request(corpus_path.parent, {"health": True}), indent=2))
+        return
     if args.show:
         show_records(items, args.show.split(","), full=args.full)
         return
@@ -189,41 +209,23 @@ def main() -> None:
         print("provide at least one query, or --show <ids> / --events / --event <id>")
         sys.exit(1)
 
-    def keep(item: dict) -> bool:
-        if args.type != "any" and item["type"] != args.type:
-            return False
-        ts = item.get("ts") or ""
-        if args.start and (not ts or ts[:10] < args.start):
-            return False
-        if args.end and (not ts or ts[:10] > args.end):
-            return False
-        if args.city and args.city.lower() not in (item.get("city") or "").lower():
-            return False
-        return True
-
-    kept = [item for item in items if keep(item)]
-    if not kept:
-        print("no items match the filters; relax --start/--end/--city/--type")
-        sys.exit(0)
-
-    docs = [tokenize(item["text"]) for item in kept]
-    doc_freq: Counter = Counter()
-    for doc in docs:
-        for term in set(doc):
-            doc_freq[term] += 1
-    avg_len = sum(len(d) for d in docs) / len(docs) if docs else 1.0
-
-    for query in args.queries:
+    response = hybrid_request(corpus_path.parent, {
+        "queries": args.queries, "top_k": args.top_k,
+        "filters": {"start": args.start, "end": args.end, "city": args.city, "type": args.type},
+    })
+    for search in response["searches"]:
         if len(args.queries) > 1:
-            print(f"### {query}")
-        scores = bm25_scores(tokenize(query), docs, doc_freq, avg_len)
-        ranked = sorted(zip(scores, kept), key=lambda pair: -pair[0])[: args.top_k]
-        for rank, (score, item) in enumerate(ranked, start=1):
-            if score <= 0 and rank > 1:
-                break
+            print(f"### {search['query']}")
+        if not search["results"]:
+            print("no items match the filters; relax --start/--end/--city/--type")
+        for rank, item in enumerate(search["results"], start=1):
             snippet = item["text"][:80].replace("\n", " ")
-            print(f"{rank:2d} | {score:6.2f} | {item['id']} | {item['type']:5s} | {item.get('ts') or '?':16s} | {(item.get('city') or '')[:22]:22s} | {snippet}")
+            print(f"{rank:2d} | {item['score']:.6f} | {item['id']} | {item['type']:5s} | {item.get('ts') or '?':16s} | {(item.get('city') or '')[:22]:22s} | {snippet} | {item['score_kind']}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError, KeyError) as exc:
+        print(f"search error: {exc}", file=sys.stderr)
+        sys.exit(1)

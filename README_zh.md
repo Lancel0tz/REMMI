@@ -2,7 +2,7 @@
 
 # REMMI — Reassembling Episodic and Multimodal Memories for Inquiry
 
-**一个长期个人记忆系统,构建于并在 [ATM-Bench](https://github.com/JingbiaoMei/ATM-Bench) 上评测。当前为混合、查询自适应的检索;情景化(episodic)事件记忆组织在路线图上。**
+**一个长期个人记忆系统,构建于并在 [ATM-Bench](https://github.com/JingbiaoMei/ATM-Bench) 上评测。在回答时组织事件记忆，并把混合检索器作为可调用工具。**
 
 [🇬🇧 English](README.md) • [🇨🇳 中文](README_zh.md)
 
@@ -46,7 +46,7 @@
 | 贡献 | 位置 | 说明 |
 |------|------|------|
 | **混合检索器** — 元数据过滤 + BM25 稀疏 + 稠密，通过 RRF 或加权和融合 | [`remmi/hybrid_retriever.py`](remmi/hybrid_retriever.py) | 稠密通道可插拔；无需 torch 即可在 CPU 上测试 |
-| **查询自适应路由** — 逐查询信号分析 → 自适应通道权重（标准/困难两套） | [`remmi/routing_retriever.py`](remmi/routing_retriever.py) | `RoutingRetriever`、`adaptive_weights`、`adaptive_weights_hard` |
+| **探索性路由** — 信号驱动的替代策略（不是论文冻结入口） | [`remmi/routing_retriever.py`](remmi/routing_retriever.py) | `RoutingRetriever`、`adaptive_weights`、`adaptive_weights_hard` |
 | **LLM 路由器** — 由 LLM 驱动的检索通道路由选择 | [`remmi/llm_router.py`](remmi/llm_router.py) | |
 | **查询分解** — 将多证据查询拆成子查询 | [`remmi/query_decomposer.py`](remmi/query_decomposer.py) | |
 | **Qwen3-VL 双编码器检索器**（MMRAG 稠密检索） | [`memqa/retrieve/retrievers.py`](memqa/retrieve/retrievers.py) | 与上游检索器并列新增 |
@@ -60,19 +60,14 @@
 <a id="路线图"></a>
 ## 🗺️ 路线图
 
-REMMI 是增量式开发的。**已实现并评测**的是检索这一侧——在 SGM 记忆上做混合、
-查询自适应路由（[`remmi/`](remmi/)）。
+论文的主方法是查询时事件组织：**REMMI = `org_remmi9`**（可选检索工具），
+**REMMI-SCAFFOLD = `org_remmi8`**（强制工具、答案类型与验证）。
+`org_dynamic` 指**仅使用 native search 的查询时 timeline agent**，不是单次证据注入流程。
+模式定义见 [组织实验文档](experiments/memory_organization/README.md)。
 
-**探索中(实验性,尚未进入主结果)**的是组织这一侧——即 REMMI 里的 *Episodic*。
-三种策略已实现于 [`remmi/organize/`](remmi/organize/) +
-[`experiments/memory_organization/`](experiments/memory_organization/README.md):
-答题 agent 逐题动态组织、agent 全量静态组织、以及 day-gap 事件/行程启发式聚类。
-
-**下一步:**
-
-- 在榜单 split 上给出事件化组织的正式评测结果。
-- **分层检索** — 在事件结构之上做层次化检索。
-- **记忆链接** — 记忆项之间的推断关系。
+当前仓库重建了已丢失服务器上的 hybrid 服务接入能力，但没有恢复旧服务器的原始配置快照，
+也没有由此次重建产生新的论文分数。部署方式及来源记录见
+[hybrid 文档](agent_systems/HYBRID_RETRIEVAL.md)。分层事件检索和记忆链接是后续方向。
 
 <a id="方法"></a>
 ## 🧩 方法
@@ -82,11 +77,11 @@ REMMI 在 ATM-Bench 的 Schema-Guided Memory (SGM) 记忆项上做混合、查�
 1. **四条检索通道**
    - **元数据** — 对 SGM `time` + `location` 字段做软/硬过滤 + 加权。
    - **稀疏** — 在渲染后的 SGM 文本与所选元数据字段上做 BM25。
-   - **稠密** — 任意 `BaseRetriever`（如 Qwen3 文本嵌入，或新增的 Qwen3-VL 双编码器）。
+   - **稠密** — 保留的冻结 driver 和重建 profile 使用 MiniLM-L6；替换编码器属于另一配置。
    - **视觉** — CLIP 式图像匹配，用于视觉相关的查询。
-2. **查询自适应路由** — `RoutingRetriever` 分析逐查询信号（日期/地点、专有名词、
-   金额、CJK 词、召回措辞、视觉提及）逐查询调整四条通道的权重，对标准集与 `-Hard`
-   集分别采用不同权重档，并有置信门在首轮偏弱时放宽通道。
+2. **查询自适应路由** — 使用 `config/` 的 BO 固定权重，只在视觉提示触发时提高
+   vision 权重，并从 dense 通道扣除相应预算。`RoutingRetriever` 的多策略和置信门
+   属于探索性实现，不用于此冻结流程。
 3. **融合 + 重排** — 对路由后的排名做 RRF，再由交叉编码器重排器
    （Qwen3-Reranker-4B）把 top-20 精修到 top-10。
 4. **可选的查询分解与 LLM 路由**，用于多证据查询。
@@ -148,8 +143,8 @@ REMMI 在 ATM-Bench 的 Schema-Guided Memory (SGM) 记忆项上做混合、查�
 *第 2–5 行是从完整 4 通道 RRF（第 1 行）中各去掉一条通道；最后两行是在其上叠加
 pipeline 阶段，末行即 REMMI 的完整配置。*
 
-> **状态。** 目前只评测了**检索阶段**——摄取、记忆组织、回答模型全部不变。即便检索已很强，
-> 困难集 QS 仍卡在 ~20%:剩余瓶颈是**多证据聚合,而非检索**,这正是 [路线图](#-路线图) 的下一步。
+> 以上表格是固定 Qwen3-VL-8B 答题器的检索研究；论文的组织研究使用 gpt-5-mini
+> 和 gpt-5.5 agents，应通过独立的 v9/v8 agent 入口运行。
 
 <a id="复现"></a>
 ## 🔁 复现
@@ -193,8 +188,17 @@ export VLLM_API_KEY="your-key"       # 或 api_keys/.vllm_key
 ```bash
 # 在标准集与 -Hard 集上运行混合 + 自适应路由的 MMRAG，
 # 使用 config/best_routing_config*.json 中的冻结配置。
-bash scripts/QA_Agent/MMRAG/run_routing_reranker.sh
+python3 scripts/run_paper_pipeline.py --split both --api-base http://127.0.0.1:8000/v1
 ```
+
+此入口显式启用自适应 VL 与 Qwen3-Reranker-4B，top-20 → top-10，按 split 加载 BO 权重。
+`--dry-run` 可检查命令；运行默认值见 `config/paper_hybrid_runtime.json`。
+旧 `run_routing_reranker.sh` 是探索性 recall 脚本，不是论文主入口。
+
+组织实验使用 `python3 scripts/restore_agent_hybrid.py` 建立新的 v9/v8 沙箱，再按
+[部署文档](agent_systems/HYBRID_RETRIEVAL.md) 启动检索服务和 agent。历史目录不覆盖，
+旧服务器原始配置未恢复，重建实验使用新的 run tag。
+
 
 仅检索变体（`scripts/QA_Agent/MMRAG/run_retrieval_only_cpu*.sh`）可在 CPU 上
 评测 Recall@k，无需回答模型端点。完整设置见 [`docs/reproducibility.md`](docs/reproducibility.md)。

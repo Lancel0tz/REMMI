@@ -481,10 +481,9 @@ def main():
                             else [rerank_results]
                         )
                 except Exception as e:
-                    print(f"  ⚠️ Reranker error: {e}")
-                    reranked_scores = np.array([0.5] * len(items_for_rerank))
+                    raise RuntimeError("Reranker failed; refusing to report a full-pipeline result") from e
 
-                reranked_indices = np.argsort(-reranked_scores)
+                reranked_indices = np.argsort(-reranked_scores, kind="stable")
                 reranked_top = [top_candidates[i] for i in reranked_indices]
                 ordered_results = reranked_top + ret_results[top_k_for_rerank:]
 

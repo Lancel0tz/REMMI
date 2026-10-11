@@ -1,0 +1,17 @@
+{
+  "profile_id": "remmi-hybrid-reconstructed-v1",
+  "provenance": "Reconstructed from retained retrieval drivers and BO configs; not a recovered snapshot of the unavailable server.",
+  "text_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "vision_model": "openai/clip-vit-large-patch14",
+  "reranker_model": "Qwen/Qwen3-Reranker-4B",
+  "reranker_max_length": 512,
+  "rerank_input_k": 20,
+  "output_top_k": 10,
+  "vl_adaptive": true,
+  "weight_vl_base": 0.0,
+  "weight_vl_visual": 0.25,
+  "scoring_configs": {
+    "standard": "config/best_routing_config.json",
+    "hard": "config/best_routing_config_hard.json"
+  }
+}

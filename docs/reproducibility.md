@@ -29,6 +29,19 @@ See `docs/data.md` for the expected local layout:
 
 ## What To Run
 
+### REMMI paper entry points
+
+- Fixed-answerer retrieval study: `python3 scripts/run_paper_pipeline.py --split both`.
+  This enables adaptive VL and Qwen3-Reranker-4B, top-20 → top-10, explicitly.
+- Organisation study: [restore the hybrid service and v9/v8 clients](../agent_systems/HYBRID_RETRIEVAL.md).
+  `org_dynamic` is the native-search-only timeline agent; REMMI is `org_remmi9`,
+  REMMI-SCAFFOLD is `org_remmi8`.
+- `scripts/QA_Agent/MMRAG/run_routing_reranker.sh` is exploratory, not the paper entry point.
+
+The runtime reconstruction is recorded in `config/paper_hybrid_runtime.json`;
+it is not a recovered archive of the unavailable server. The following MMRAG,
+Oracle and NIAH commands reproduce benchmark baselines, not all REMMI stages.
+
 ### Precompute Memory Itemization
 
 Run this first so the baseline wrappers can read `output/{image,video}/qwen3vl2b/batch_results.json`:

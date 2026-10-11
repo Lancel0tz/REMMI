@@ -248,7 +248,14 @@ def build_memory_variant(
             corpus = build_search_corpus(image_source, video_source, emails_source, rich=rich)
             dump_json(out_dir / "search_corpus.json", corpus)
             shutil.copy2(repo_root / "agent_systems" / "tools" / "search.py", out_dir / "search.py")
+            dump_json(out_dir / "search_config.json", {
+                "backend": "hybrid",
+                "endpoint": os.environ.get("AGSYS_RETRIEVAL_ENDPOINT", "http://127.0.0.1:8765/search"),
+                "timeout": 300,
+            })
             media_manifest["search_tool"] = {
+                "backend": "hybrid",
+                "search_config": "search_config.json",
                 "search_tool": "search.py",
                 "search_corpus": "search_corpus.json",
                 "corpus_items": len(corpus),

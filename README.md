@@ -2,7 +2,7 @@
 
 # REMMI — Reassembling Episodic and Multimodal Memories for Inquiry
 
-**A long-term personal memory system, built on and evaluated with [ATM-Bench](https://github.com/JingbiaoMei/ATM-Bench). Hybrid, query-adaptive retrieval now; episodic, event-based memory organization on the roadmap.**
+**A long-term personal memory system, built on and evaluated with [ATM-Bench](https://github.com/JingbiaoMei/ATM-Bench). Query-time event organisation with a hybrid retriever as a callable tool.**
 
 [🇬🇧 English](README.md) • [🇨🇳 中文](README_zh.md)
 
@@ -47,8 +47,8 @@ boundary is explicit.
 
 | Contribution | Where | Notes |
 |--------------|-------|-------|
-| **Hybrid retriever** — metadata filtering + BM25 sparse + dense, fused via RRF or weighted-sum | [`remmi/hybrid_retriever.py`](remmi/hybrid_retriever.py) | Pluggable dense channel; CPU-testable without torch |
-| **Query-adaptive routing** — per-query signal analysis → adaptive channel weights (easy/hard variants) | [`remmi/routing_retriever.py`](remmi/routing_retriever.py) | `RoutingRetriever`, `adaptive_weights`, `adaptive_weights_hard` |
+| **Hybrid retriever** — metadata + BM25 + dense + vision, with weighted RRF in the paper path | [`remmi/hybrid_retriever.py`](remmi/hybrid_retriever.py) | Pluggable dense channel; CPU-testable without torch |
+| **Exploratory routing** — alternative signal-based strategies (not the frozen paper path) | [`remmi/routing_retriever.py`](remmi/routing_retriever.py) | `RoutingRetriever`, `adaptive_weights`, `adaptive_weights_hard` |
 | **LLM router** — LLM-driven route selection over retrieval channels | [`remmi/llm_router.py`](remmi/llm_router.py) | |
 | **Query decomposition** — splits multi-evidence queries into sub-queries | [`remmi/query_decomposer.py`](remmi/query_decomposer.py) | |
 | **Qwen3-VL dual-encoder retriever** for MMRAG dense retrieval | [`memqa/retrieve/retrievers.py`](memqa/retrieve/retrievers.py) | Added alongside upstream retrievers |
@@ -64,21 +64,16 @@ reproduce the headline numbers.
 <a id="roadmap"></a>
 ## 🗺️ Roadmap
 
-REMMI is developed incrementally. **Implemented and evaluated** is the retrieval
-side — hybrid, query-adaptive routing over SGM memory ([`remmi/`](remmi/)).
+The paper evaluates query-time organisation alongside a frozen retrieval pipeline.
+The released agent modes are **REMMI = `org_remmi9`** (optional hybrid tool) and
+**REMMI-SCAFFOLD = `org_remmi8`** (mandated tool, answer typing, verification).
+`org_dynamic` is the **tool-free query-time timeline agent**, not a one-shot
+retrieval/injection pipeline. See [mode definitions](experiments/memory_organization/README.md).
 
-**In exploration (experimental, not yet in the headline results)** is the
-organization side — the *Episodic* in REMMI. Three strategies are implemented
-under [`remmi/organize/`](remmi/organize/) +
-[`experiments/memory_organization/`](experiments/memory_organization/README.md):
-dynamic per-question organisation by the answering agent, static full-corpus
-agent organisation, and heuristic day-gap event/trip clustering.
-
-**Next:**
-
-- Evaluated event-based organization results on the leaderboard splits.
-- **Hierarchical retrieval** over the event structure.
-- **Memory linkage** — inferred relations across memory items.
+The unavailable server integration is reconstructed in this checkout. Its original
+configuration has not been recovered; the reconstruction is not a new measurement
+of the published scores. See [hybrid deployment and provenance](agent_systems/HYBRID_RETRIEVAL.md).
+Future extensions include hierarchical event retrieval and memory linkage.
 
 <a id="method"></a>
 ## 🧩 Method
@@ -89,8 +84,7 @@ query-adaptive pipeline:
 1. **Four retrieval channels**
    - **Metadata** — soft/hard filtering + boosting over SGM `time` + `location` fields.
    - **Sparse** — BM25 over the rendered SGM text and selected metadata fields.
-   - **Dense** — any `BaseRetriever` (e.g. Qwen3 text embeddings, or the added
-     Qwen3-VL dual encoder).
+   - **Dense** — MiniLM-L6 in the retained frozen driver and reconstructed profile; other encoders are separate configurations.
    - **Vision** — CLIP-style image matching for visually-grounded queries.
 2. **Query-adaptive routing** — static BO channel weights from [`config/`](config),
    with the vision weight raised per query only when the query contains visual
@@ -161,10 +155,9 @@ On Hard, REMMI beats the best prior by **+5.4 QS** (over ATM-RAG 13.8) and
 *Rows 2–5 remove one channel from the full 4-channel RRF (row 1); the bottom two
 add pipeline stages on top. The last row is REMMI's full config.*
 
-> **Status.** Only the **retrieval stage** is evaluated so far — ingestion, memory
-> organization, and the answerer are all unchanged. Even with strong retrieval,
-> Hard QS plateaus near ~20%: the remaining bottleneck is **multi-evidence
-> aggregation, not retrieval**, which is where the [Roadmap](#-roadmap) heads next.
+> These tables describe the retrieval study under the fixed Qwen3-VL-8B answerer.
+> The paper's organisation study uses gpt-5-mini and gpt-5.5 agents; its canonical
+> modes and deployment commands are separate from this fixed-answerer pipeline.
 
 <a id="reproduce"></a>
 ## 🔁 Reproduce
@@ -202,20 +195,32 @@ export OPENAI_API_KEY="your-key"     # or api_keys/.openai_key
 export VLLM_API_KEY="your-key"       # or api_keys/.vllm_key
 ```
 
-### 4. Run REMMI
+### 4. Run the paper configurations
 
-Needs a vLLM endpoint serving `Qwen/Qwen3-VL-8B-Instruct-FP8` at
-`http://127.0.0.1:8000/v1/...` (override with `VLLM_ENDPOINT` / `ANSWERER_MODEL`).
+For the fixed-answerer retrieval study (§4.1), serve
+`Qwen/Qwen3-VL-8B-Instruct-FP8` through a vLLM-compatible endpoint, then run:
 
 ```bash
-# Hybrid + adaptive-routing MMRAG on both the standard and -Hard splits,
-# using the frozen config in config/best_routing_config*.json.
-bash scripts/QA_Agent/MMRAG/run_routing_reranker.sh
+python3 scripts/run_paper_pipeline.py --split both --api-base http://127.0.0.1:8000/v1
 ```
 
-The retriever-only variants (`scripts/QA_Agent/MMRAG/run_retrieval_only_cpu*.sh`)
-evaluate Recall@k on CPU without an answerer endpoint. See
-[`docs/reproducibility.md`](docs/reproducibility.md) for full settings.
+This entry point explicitly enables adaptive VL routing and Qwen3-Reranker-4B,
+with top-20 → top-10, and selects the BO weights for each split. Use `--dry-run`
+to inspect its commands. Runtime defaults live in
+[`config/paper_hybrid_runtime.json`](config/paper_hybrid_runtime.json).
+`scripts/QA_Agent/MMRAG/run_routing_reranker.sh` is an exploratory recall experiment,
+**not** the paper reproduction entry point.
+
+For the tool-equipped organisation agents (§5–6), prepare fresh v9/v8 sandboxes:
+
+```bash
+python3 scripts/restore_agent_hybrid.py
+```
+
+Then start the model service and run the selected agent as described in
+[HYBRID_RETRIEVAL.md](agent_systems/HYBRID_RETRIEVAL.md). Existing local BM25-only
+sandboxes and results are retained. The lost server's original service settings
+remain unverified; restored runs use new output directories and run tags.
 
 ### Smoke test the method (CPU, no data/models)
 
