@@ -110,6 +110,26 @@ Old prepared sandboxes contain the old BM25 executable. Rebuild into a new root;
 the runner rejects legacy REMMI sandboxes that lack `search_config.json`.
 Existing evaluation results and prepared roots are not migrated automatically.
 
+## Implementation details accompanying Appendix B
+
+Appendix B gives the compact retrieval specification; the operational details
+below apply to the released reconstruction described above.
+
+- Metadata matching uses month-name and numeric-date patterns and capitalised-token
+  location hints. The retained driver supplies no gazetteer. Soft metadata scoring
+  does not itself exclude non-matching items; explicit CLI filters restrict candidates.
+- BM25 uses `rank_bm25.BM25Okapi` with `k1=1.5`, `b=0.75`, and `epsilon=0.25`.
+  Tokens are lowercased `[A-Za-z0-9]+` matches, without stemming or stopword removal.
+  Indexed text concatenates the SGM text with timestamp, location, and subject.
+- Dense encoding augments text with item ID, timestamp, location, and short caption.
+  Both dense and CLIP embeddings are L2-normalised. Videos use their first extracted
+  frame; CLIP images use the processor's 224×224 input. Items without a valid image
+  use a zero vector rather than a visual embedding.
+- The offline evaluator retains up to 200 fused candidates for recall reporting
+  and reranks the first 20. The agent service returns ten items by default.
+- The paper's `Search/Q` and `Inspect/Q` columns count item-search and record-inspection
+  calls, respectively. The scaffold requests inspection through projected records.
+
 ## CLI behavior and provenance
 
 ```bash
@@ -117,6 +137,13 @@ python3 memory/search.py "photos of a red bicycle" "cycling trip" --top-k 10
 python3 memory/search.py "booking confirmation" --type email --start 2023-01-01
 python3 memory/search.py --show id1,id2 --full
 ```
+
+Each positional query is searched independently. The command accepts `--top-k N`,
+`--start YYYY-MM-DD`, `--end YYYY-MM-DD`, `--city <substring>`, and
+`--type image|video|email|any`. Each result exposes rank, score, item ID, type,
+timestamp, city, a text snippet, and a score-kind label. Optional `--events`
+searches event titles; `--event <id>` lists an event's members when a local
+`organized_memory.json` index is available.
 
 Explicit date/city/type filters are applied before choosing the top-20 candidate
 pool. A request above 20 returns the reranked first 20 followed by the RRF tail
