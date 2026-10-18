@@ -112,8 +112,49 @@ Existing evaluation results and prepared roots are not migrated automatically.
 
 ## Implementation details accompanying Appendix B
 
-Appendix B gives the compact retrieval specification; the operational details
-below apply to the released reconstruction described above.
+Appendix B provides a brief overview and links here for the full configuration.
+The values below describe the released reconstruction, whose provenance and
+historical limitations are stated above.
+
+### Models and retrieval budgets
+
+The shared [runtime profile](../config/paper_hybrid_runtime.json) specifies:
+
+| Component | Released setting |
+|---|---|
+| Dense encoder | `sentence-transformers/all-MiniLM-L6-v2` |
+| Visual encoder | `openai/clip-vit-large-patch14` |
+| Reranker | `Qwen/Qwen3-Reranker-4B` |
+| Reranker maximum input length | 512 tokens |
+| Reranking candidate count | 20 |
+| Default returned item count | 10 |
+
+### Fusion weights, tuning, and routing
+
+Weighted reciprocal-rank fusion assigns each item `sum_c w_c / (60 + rank_c)`.
+Weights are not normalised to sum to one and are not percentages.
+
+| Split | Metadata | BM25 | Dense | Visual | BO trials | Stored optimisation R@10 |
+|---|---:|---:|---:|---:|---:|---:|
+| Standard | 0.19 | 0.39 | 0.56 | 0.05 | 50 | 0.775 |
+| Hard | 0.11 | 0.28 | 0.72 | 0.12 | 30 | 0.385 |
+
+Sources: [Standard BO output](../config/best_routing_config.json) and
+[Hard BO output](../config/best_routing_config_hard.json). The recall values are
+recorded optimisation scores, not new measurements of the reconstructed service.
+BO optimised R@10 on each reporting split; these are within-split tuning results,
+not held-out estimates of weight-selection performance. The retrieval configuration
+is subsequently held fixed across tool-equipped organisation conditions.
+
+The table contains stored weights **before** adaptive routing. The deterministic
+runtime router detects visual cues using regular expressions for photo/image/video/
+screenshot/selfie terms and a predefined vocabulary of objects and scenes. It sets
+the visual weight to 0.25 for matching queries and 0 otherwise, then subtracts that
+assigned weight from the stored dense weight with a lower bound of zero. Metadata
+and BM25 weights remain unchanged. Exploratory signal thresholds in the BO JSON
+files are not used by this released routing rule.
+
+### Channel implementation
 
 - Metadata matching uses month-name and numeric-date patterns and capitalised-token
   location hints. The retained driver supplies no gazetteer. Soft metadata scoring
