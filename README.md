@@ -264,16 +264,17 @@ Vendored / ported baselines keep their own upstream licenses and pinned commits
 <a id="citation"></a>
 ## 📖 Citation
 
-If you use REMMI, please also cite the ATM-Bench benchmark it is built on:
+If you use REMMI, please also cite our paper:
 
 ```bibtex
-@article{mei2026atm,
-  title={According to Me: Long-Term Personalized Referential Memory QA},
-  author={Mei, Jingbiao and Chen, Jinghong and Yang, Guangyu and Hou, Xinyu and Li, Margaret and Byrne, Bill},
-  journal={arXiv preprint arXiv:2603.01990},
-  year={2026},
-  url={https://arxiv.org/abs/2603.01990},
-  doi={10.48550/arXiv.2603.01990}
+@misc{zhu2026equipdontreplacequerytime,
+      title={Equip, Don't Replace: Query-Time Memory Organisation with Retrieval as a Tool}, 
+      author={Kuanyan Zhu and Jingbiao Mei and Bill Byrne},
+      year={2026},
+      eprint={2612.09750},
+      archivePrefix={arXiv},
+      primaryClass={cs.AI},
+      url={https://arxiv.org/abs/2612.09750}, 
 }
 ```
 
